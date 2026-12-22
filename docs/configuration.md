@@ -29,11 +29,14 @@ instances:
 
 `${VAR}` anywhere in the file is replaced by that environment variable, so the
 tokens can come from a Kubernetes Secret and never sit in the file. A
-reference to a variable that is not set stops start-up.
+reference to a variable that is not set stops start-up, and so does a key
+MazeCD does not know: a misspelt `production` must not quietly remove the
+confirmation it was meant to add.
 
 | Key | Required | Default | Purpose |
 | --- | --- | --- | --- |
 | `listen` | no | `:8080` | address the server listens on |
+| `trustedProxies` | no | none | networks (CIDR) whose `X-Forwarded-For` is believed when limiting login attempts — see [reverse proxies](installation.md#https-and-reverse-proxies) |
 | `instances[].name` | yes | — | short name shown in the app; `[a-z0-9-]+`, unique |
 | `instances[].url` | yes | — | the ArgoCD API server, `http://` or `https://` |
 | `instances[].token` | yes | — | the ArgoCD API token — see [ArgoCD access](argocd-access.md) |

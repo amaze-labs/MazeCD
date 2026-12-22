@@ -1,11 +1,15 @@
 package server
 
 import (
+	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 
 	"github.com/amaze-labs/MazeCD/internal/argocd"
 	"github.com/amaze-labs/MazeCD/internal/auth"
@@ -25,14 +29,14 @@ func testServer(t *testing.T) (http.Handler, *auth.Sessions) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hash, err := auth.HashPassword("hunter2")
+	hash, err := bcrypt.GenerateFromPassword([]byte("hunter2"), bcrypt.MinCost) // cheap: not what is under test
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := New(Options{
 		Registry:     reg,
 		Sessions:     sessions,
-		PasswordHash: hash,
+		PasswordHash: string(hash),
 		Version:      "test-1",
 		Static:       http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("shell")) }),
 	})
@@ -147,3 +151,66 @@ func TestSessionRejectionIsMarkedButProxied401IsNot(t *testing.T) {
 }
 
 func timeNow() time.Time { return time.Now() }
+
+// A graceful shutdown waits for open responses, and a watch stream never ends
+// on its own: it has to be ended, while an ordinary request is left alone.
+func TestStoppingEndsStreamsAndNothingElse(t *testing.T) {
+	release := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+		case <-release:
+			_, _ = w.Write([]byte("done"))
+		}
+	}))
+	defer upstream.Close()
+	reg, err := argocd.NewRegistry(&config.Config{Instances: []config.Instance{{Name: "prod", URL: upstream.URL, Token: "t"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions, err := auth.NewSessions([]byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopping, stop := context.WithCancel(context.Background())
+	defer stop()
+	front := httptest.NewServer(New(Options{Registry: reg, Sessions: sessions, PasswordHash: "x",
+		Static: http.NotFoundHandler(), Stopping: stopping}))
+	defer front.Close()
+
+	tok, _ := sessions.Issue(time.Now())
+	open := func(path string) *http.Response {
+		req, _ := http.NewRequest("GET", front.URL+path, nil)
+		req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: tok})
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	watch := open("/api/i/prod/stream/applications")
+	logs := open("/api/i/prod/applications/x/logs?follow=true")
+	plain := open("/api/i/prod/applications/x")
+	defer watch.Body.Close()
+	defer logs.Body.Close()
+	defer plain.Body.Close()
+
+	stop()
+	ended := make(chan struct{})
+	go func() {
+		_, _ = io.ReadAll(watch.Body)
+		_, _ = io.ReadAll(logs.Body)
+		close(ended)
+	}()
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the streams outlived the shutdown")
+	}
+	close(release)
+	if body, err := io.ReadAll(plain.Body); err != nil || string(body) != "done" {
+		t.Errorf("ordinary request: body = %q, err = %v, want it to finish", body, err)
+	}
+}

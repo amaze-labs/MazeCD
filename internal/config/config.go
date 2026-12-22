@@ -2,7 +2,10 @@
 package config
 
 import (
+	"errors"
 	"fmt"
+	"io"
+	"net/netip"
 	"net/url"
 	"os"
 	"regexp"
@@ -24,8 +27,12 @@ type Instance struct {
 
 // Config is the whole configuration file.
 type Config struct {
-	Listen    string     `yaml:"listen"`
-	Instances []Instance `yaml:"instances"`
+	Listen string `yaml:"listen"`
+	// TrustedProxies are the networks whose X-Forwarded-For header is believed
+	// when telling clients apart for login rate limiting. Empty means nobody:
+	// the header is trivially forged by a client that connects directly.
+	TrustedProxies []netip.Prefix `yaml:"trustedProxies"`
+	Instances      []Instance     `yaml:"instances"`
 }
 
 var (
@@ -45,7 +52,12 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 	var cfg Config
-	if err := yaml.Unmarshal([]byte(expanded), &cfg); err != nil {
+	// Strict: an unknown key is an error, not a shrug. A misspelt `production`
+	// would otherwise silently remove the confirmation it was written to add.
+	// An empty file decodes to io.EOF and is reported as having no instances.
+	dec := yaml.NewDecoder(strings.NewReader(expanded))
+	dec.KnownFields(true)
+	if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
 	if cfg.Listen == "" {

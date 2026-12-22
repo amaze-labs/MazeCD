@@ -21,6 +21,13 @@ func NewLimiter(max int, window time.Duration) *Limiter {
 	return &Limiter{max: max, window: window, hits: map[string][]time.Time{}}
 }
 
+// Forget drops a client's attempts: a login that succeeded is not a guess.
+func (l *Limiter) Forget(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.hits, key)
+}
+
 // Allow records an attempt and reports whether it is within the limit.
 func (l *Limiter) Allow(key string, now time.Time) bool {
 	l.mu.Lock()

@@ -2,8 +2,11 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"net/netip"
+	"strings"
 
 	"github.com/amaze-labs/MazeCD/internal/argocd"
 	"github.com/amaze-labs/MazeCD/internal/auth"
@@ -16,6 +19,10 @@ type Options struct {
 	PasswordHash string
 	Version      string
 	Static       http.Handler
+	// TrustedProxies are the networks whose X-Forwarded-For is believed.
+	TrustedProxies []netip.Prefix
+	// Stopping is cancelled when the process begins to shut down. Optional.
+	Stopping context.Context
 }
 
 // New builds the complete handler: API under /api, PWA everywhere else.
@@ -26,7 +33,7 @@ func New(opts Options) http.Handler {
 		writeJSON(w, map[string]string{"version": opts.Version})
 	})
 
-	auth.NewHandler(opts.PasswordHash, opts.Sessions).Mount(api)
+	auth.NewHandler(opts.PasswordHash, opts.Sessions, opts.TrustedProxies).Mount(api)
 
 	require := opts.Sessions.Require
 
@@ -39,12 +46,33 @@ func New(opts Options) http.Handler {
 	})))
 
 	// Everything else ArgoCD exposes goes through the proxy.
-	api.Handle("/api/i/{instance}/{rest...}", require(opts.Registry.ProxyHandler()))
+	api.Handle("/api/i/{instance}/{rest...}", require(endStreams(opts.Stopping, opts.Registry.ProxyHandler())))
 
 	root := http.NewServeMux()
 	root.Handle("/api/", noStore(api))
 	root.Handle("/", opts.Static)
 	return root
+}
+
+// endStreams cancels the responses that never end on their own once stopping is
+// done. A graceful shutdown waits for every open response, and an open client
+// holds one watch stream per instance: without this every shutdown would sit
+// out its whole timeout and then fail. Ordinary requests -- a sync somebody has
+// just pressed -- are left to finish.
+func endStreams(stopping context.Context, next http.Handler) http.Handler {
+	if stopping == nil {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.PathValue("rest"), "stream/") && r.URL.Query().Get("follow") != "true" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		defer context.AfterFunc(stopping, cancel)()
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
 }
 
 // noStore guarantees no ArgoCD state is ever cached by a browser or proxy.

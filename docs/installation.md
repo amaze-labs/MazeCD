@@ -116,10 +116,19 @@ behind TLS — an ingress, Traefik, Caddy, nginx. Pod logs and the watch
 streams are long-lived responses: the proxy must not buffer them or cut them
 after a short timeout.
 
-Do not expose MazeCD to the internet behind a proxy that hides the client
-address: login rate limiting keys on the connecting address (five attempts
-per fifteen minutes), and behind such a proxy every client would share one
-bucket.
+Login rate limiting allows five failed attempts per client address every
+fifteen minutes. Behind a proxy the connecting address is the proxy's, so
+every client shares one bucket and anyone guessing can lock you out. List the
+networks the proxy connects from, and MazeCD reads the client's address from
+`X-Forwarded-For` instead:
+
+```yaml
+trustedProxies:
+  - 10.42.0.0/16
+```
+
+List only the proxy's own networks: whoever connects from one of them can
+claim any address.
 
 ## Upgrading
 

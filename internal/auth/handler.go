@@ -4,22 +4,27 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"net/netip"
+	"strings"
 	"time"
 )
 
 // Handler serves the application login endpoints.
 type Handler struct {
-	passwordHash string
-	sessions     *Sessions
-	limiter      *Limiter
+	passwordHash   string
+	sessions       *Sessions
+	limiter        *Limiter
+	trustedProxies []netip.Prefix
 }
 
 // NewHandler builds the auth endpoints for the single application password.
-func NewHandler(passwordHash string, sessions *Sessions) *Handler {
+// trustedProxies are the networks whose X-Forwarded-For is believed.
+func NewHandler(passwordHash string, sessions *Sessions, trustedProxies []netip.Prefix) *Handler {
 	return &Handler{
-		passwordHash: passwordHash,
-		sessions:     sessions,
-		limiter:      NewLimiter(5, 15*time.Minute),
+		passwordHash:   passwordHash,
+		sessions:       sessions,
+		limiter:        NewLimiter(5, 15*time.Minute),
+		trustedProxies: trustedProxies,
 	}
 }
 
@@ -31,7 +36,8 @@ func (h *Handler) Mount(mux *http.ServeMux) {
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
-	if !h.limiter.Allow(clientIP(r), time.Now()) {
+	client := clientIP(r, h.trustedProxies)
+	if !h.limiter.Allow(client, time.Now()) {
 		http.Error(w, "too many attempts, try again later", http.StatusTooManyRequests)
 		return
 	}
@@ -44,6 +50,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid password", http.StatusUnauthorized)
 		return
 	}
+	h.limiter.Forget(client)
 	tok, exp := h.sessions.Issue(time.Now())
 	h.sessions.SetCookie(w, tok, exp)
 	w.WriteHeader(http.StatusNoContent)
@@ -59,14 +66,41 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 }
 
 // clientIP identifies the caller for rate limiting.
-// ponytail: RemoteAddr only; add X-Forwarded-For parsing if MazeCD ever runs
-// behind a proxy that terminates many clients on one address.
-func clientIP(r *http.Request) string {
+//
+// X-Forwarded-For is read only when the connection comes from a trusted proxy,
+// and from the right: each proxy appends the address it saw, so the last entry
+// that is not itself a trusted proxy is the closest one to the client that
+// nobody could forge. Everything to its left is whatever the client sent.
+func clientIP(r *http.Request, trusted []netip.Prefix) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
 	}
-	return host
+	addr, err := netip.ParseAddr(host)
+	if err != nil || !contains(trusted, addr) {
+		return host
+	}
+	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	for i := len(hops) - 1; i >= 0; i-- {
+		hop, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
+		if err != nil {
+			break
+		}
+		addr = hop
+		if !contains(trusted, hop) {
+			break
+		}
+	}
+	return addr.Unmap().String()
+}
+
+func contains(prefixes []netip.Prefix, addr netip.Addr) bool {
+	for _, p := range prefixes {
+		if p.Contains(addr.Unmap()) {
+			return true
+		}
+	}
+	return false
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

@@ -148,3 +148,36 @@ func TestLoadNormalizesInstanceURL(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadRejectsUnknownKeys(t *testing.T) {
+	p := writeConfig(t, `
+instances:
+  - name: prod
+    url: https://argocd.prod.internal
+    token: t
+    prodution: true
+`)
+	if _, err := Load(p); err == nil || !strings.Contains(err.Error(), "prodution") {
+		t.Fatalf("err = %v, want one naming the misspelt key", err)
+	}
+}
+
+func TestLoadEmptyFileHasNoInstances(t *testing.T) {
+	if _, err := Load(writeConfig(t, "")); err == nil || !strings.Contains(err.Error(), "no instances") {
+		t.Fatalf("err = %v, want no instances defined", err)
+	}
+}
+
+func TestLoadTrustedProxies(t *testing.T) {
+	const rest = "\ninstances:\n  - {name: prod, url: 'https://p.internal', token: t}\n"
+	cfg, err := Load(writeConfig(t, "trustedProxies: [10.0.0.0/8, 'fd00::/8']"+rest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.TrustedProxies) != 2 || cfg.TrustedProxies[0].String() != "10.0.0.0/8" {
+		t.Errorf("TrustedProxies = %v", cfg.TrustedProxies)
+	}
+	if _, err := Load(writeConfig(t, "trustedProxies: [nonsense]"+rest)); err == nil {
+		t.Error("an invalid network was accepted")
+	}
+}

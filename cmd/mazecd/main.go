@@ -81,12 +81,17 @@ func runServe() error {
 		return err
 	}
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	handler := server.New(server.Options{
-		Registry:     registry,
-		Sessions:     sessions,
-		PasswordHash: passwordHash,
-		Version:      version,
-		Static:       static,
+		Registry:       registry,
+		Sessions:       sessions,
+		PasswordHash:   passwordHash,
+		Version:        version,
+		Static:         static,
+		TrustedProxies: cfg.TrustedProxies,
+		Stopping:       ctx,
 	})
 
 	srv := &http.Server{
@@ -96,9 +101,6 @@ func runServe() error {
 		IdleTimeout:       2 * time.Minute,
 		// No WriteTimeout: pod log streaming is a long-lived response.
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	names := make([]string, 0, len(cfg.Instances))
 	for _, i := range cfg.Instances {
@@ -117,8 +119,9 @@ func runServe() error {
 // ListenAndServe return http.ErrServerClosed -- long before Shutdown's own
 // poll loop has waited out active connections. Returning as soon as
 // ListenAndServe does (the previous bug here) lets the process exit while a
-// response is still being written -- fatal for the pod log streams this
-// server deliberately leaves without a WriteTimeout.
+// response is still being written. The responses that never end on their own,
+// watch streams and followed logs, are ended by server.Options.Stopping;
+// waiting for those would only ever run into the timeout.
 func serve(srv *http.Server, ctx context.Context, listenAndServe func() error) error {
 	shutdownErr := make(chan error, 1)
 	go func() {
