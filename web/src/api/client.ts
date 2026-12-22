@@ -36,6 +36,14 @@ export function argoPath(instance: string, path: string): string {
  */
 export type AppRef = { instance: string; name: string; namespace?: string }
 
+/**
+ * Whether a name out of the address bar can be a Kubernetes one. The router
+ * decodes `%2F`, so without this a crafted link could put `../` in the name
+ * and show one instance while its calls went to another -- past the
+ * confirmation production asks for.
+ */
+export const isKubeName = (s: string): boolean => /^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/.test(s)
+
 /** Path of a call about one application, under `applications/{name}`. */
 export function appPath(
   app: AppRef,
@@ -46,7 +54,7 @@ export function appPath(
   const q = new URLSearchParams(params)
   if (app.namespace) q.set('appNamespace', app.namespace)
   const query = q.toString()
-  return argoPath(app.instance, `${root}/${app.name}${suffix}${query && `?${query}`}`)
+  return argoPath(app.instance, `${root}/${encodeURIComponent(app.name)}${suffix}${query && `?${query}`}`)
 }
 
 /** Where the application's own screen lives. */

@@ -119,16 +119,16 @@ after a short timeout.
 Login rate limiting allows five failed attempts per client address every
 fifteen minutes. Behind a proxy the connecting address is the proxy's, so
 every client shares one bucket and anyone guessing can lock you out. List the
-networks the proxy connects from, and MazeCD reads the client's address from
-`X-Forwarded-For` instead:
+addresses the proxy connects from, and MazeCD takes the last entry of
+`X-Forwarded-For` instead, the address the proxy itself saw:
 
 ```yaml
 trustedProxies:
-  - 10.42.0.0/16
+  - 192.0.2.10/32
 ```
 
-List only the proxy's own networks: whoever connects from one of them can
-claim any address.
+Keep the list as narrow as you can: whoever connects from one of these
+addresses without going through the proxy can claim to be anybody.
 
 ## Upgrading
 

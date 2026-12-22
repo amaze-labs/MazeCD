@@ -68,9 +68,12 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 // clientIP identifies the caller for rate limiting.
 //
 // X-Forwarded-For is read only when the connection comes from a trusted proxy,
-// and from the right: each proxy appends the address it saw, so the last entry
-// that is not itself a trusted proxy is the closest one to the client that
-// nobody could forge. Everything to its left is whatever the client sent.
+// and only its last entry: that is the address the proxy itself saw, and the
+// one part of the header a client cannot write. Walking further left past
+// "trusted" entries would believe the client as soon as the proxy sees it
+// through a NAT inside a trusted network. Behind a chain of proxies this
+// limits by the outermost address the last one saw, which errs on the strict
+// side.
 func clientIP(r *http.Request, trusted []netip.Prefix) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -80,16 +83,10 @@ func clientIP(r *http.Request, trusted []netip.Prefix) string {
 	if err != nil || !contains(trusted, addr) {
 		return host
 	}
-	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
-	for i := len(hops) - 1; i >= 0; i-- {
-		hop, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
-		if err != nil {
-			break
-		}
+	last := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
+	last = last[strings.LastIndex(last, ",")+1:]
+	if hop, err := netip.ParseAddr(strings.TrimSpace(last)); err == nil {
 		addr = hop
-		if !contains(trusted, hop) {
-			break
-		}
 	}
 	return addr.Unmap().String()
 }

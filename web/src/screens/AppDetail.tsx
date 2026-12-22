@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   ChevronLeft,
@@ -13,7 +13,7 @@ import {
   RefreshCw,
   ServerOff,
 } from 'lucide-react'
-import { appHref, type AppRef } from '../api/client'
+import { appHref, isKubeName, type AppRef } from '../api/client'
 import { useAppDetail, useApps, useResourceTree } from '../api/queries'
 import { Groups, refKey, Tree } from '../components/Tree'
 import { AutoMark, Badge, Button, Callout, Chip, Facts, IconButton, Seg, SyncWord, tint } from '../components/ui'
@@ -38,7 +38,14 @@ type View = 'grouped' | 'tree'
 
 export function AppDetailScreen() {
   const { instance = '', namespace, name = '' } = useParams()
-  const app: AppRef = { instance, namespace, name }
+  if (!isKubeName(name) || (namespace !== undefined && !isKubeName(namespace))) {
+    return <Navigate to="/" replace />
+  }
+  return <Detail app={{ instance, namespace, name }} />
+}
+
+function Detail({ app }: { app: AppRef }) {
+  const { instance, name } = app
   const detail = useAppDetail(app)
   const tree = useResourceTree(app)
   const fleet = useApps()
