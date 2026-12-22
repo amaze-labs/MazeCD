@@ -37,6 +37,9 @@ cd web && npm run lint         # oxlint
 cd web && npm run build        # typecheck and build
 ```
 
+The same checks run on every pull request (`.github/workflows/ci.yml`), and a
+release is published only if they pass.
+
 ## The dev harness
 
 `dev/harness.mjs` boots a stub ArgoCD (`dev/stubargo`, three instances with
@@ -74,7 +77,7 @@ raises the minor number, every `type!:` the major one, anything else
 (`fix:`, `docs:`, `chore:`, …) the patch.
 
 **Every push to `main` is a release** (`.github/workflows/release.yml`, the
-same pipeline as IPMaze's): the version is computed from the commits since the
+same pipeline as IPMaze's, behind the checks above): the version is computed from the commits since the
 last tag, and the image is published to GHCR under that version and `latest`:
 
 ```

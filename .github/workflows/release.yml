@@ -39,6 +39,13 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
 jobs:
+  # Nothing is published unless the same checks a pull request gets pass here.
+  test:
+    name: Test
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
   version:
     name: Compute version
     runs-on: ubuntu-latest
@@ -99,7 +106,7 @@ jobs:
 
   build:
     name: Build (amd64 + arm64)
-    needs: version
+    needs: [version, test]
     if: needs.version.outputs.skip != 'true' && needs.version.outputs.rebuild == 'true'
     runs-on: ubuntu-latest
     outputs:
@@ -152,11 +159,11 @@ jobs:
 
   publish:
     name: Publish ${{ needs.version.outputs.version }}
-    needs: [version, build]
+    needs: [version, test, build]
     # After a successful build, or on its own when nothing had to be rebuilt
     # (then the image is retagged from the previous release).
     if: >-
-      !cancelled() && needs.version.result == 'success' &&
+      !cancelled() && needs.version.result == 'success' && needs.test.result == 'success' &&
       needs.version.outputs.skip != 'true' &&
       (needs.build.result == 'success' ||
        (needs.build.result == 'skipped' && needs.version.outputs.rebuild == 'false'))
