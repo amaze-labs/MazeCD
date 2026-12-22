@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useAuth } from '../lib/auth'
-import { ApiError } from '../api/client'
+import { loginError } from '../lib/session'
 import { Button } from '../components/ui'
 
 export function Login() {
@@ -16,11 +16,7 @@ export function Login() {
     try {
       await login(password)
     } catch (err) {
-      setError(
-        err instanceof ApiError && err.status === 429
-          ? 'Too many attempts. Wait a few minutes, then try again.'
-          : 'That password was not accepted. Check it and try again.',
-      )
+      setError(loginError(err))
     } finally {
       setBusy(false)
       setPassword('')

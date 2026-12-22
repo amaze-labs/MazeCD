@@ -27,7 +27,7 @@ const appListJSON = `{"items":[
   "status":{"health":{"status":"Healthy"},"sync":{"status":"Synced","revision":"def5678"},
             "resources":[]}},
  {"metadata":{"name":"nores","namespace":"argocd"},
-  "spec":{"project":"default","destination":{"server":"https://kubernetes.default.svc","namespace":"nores-prod"}},
+  "spec":{"project":"default","syncPolicy":{"automated":{"enabled":false,"prune":true}},"destination":{"server":"https://kubernetes.default.svc","namespace":"nores-prod"}},
   "status":{"health":{"status":"Healthy"},"sync":{"status":"Synced","revision":"ffffff"},
             "operationState":{"phase":"Failed","message":"one or more objects failed to apply","finishedAt":"2026-09-13T18:44:00Z",
               "operation":{"sync":{"revision":"main"},"initiatedBy":{"username":"admin"}},
@@ -100,8 +100,8 @@ func TestAppsAggregatesAndTagsInstance(t *testing.T) {
 		t.Errorf("HealthMessage = %q, want empty for healthy app", api.HealthMessage)
 	}
 
-	// web carries spec.syncPolicy.automated; api and nores don't -- absent
-	// is a real "manual", not an unknown.
+	// web carries spec.syncPolicy.automated; api has no policy at all, which is
+	// a real "manual" and not an unknown; nores has one, switched off.
 	if !web.AutoSync {
 		t.Error("web.AutoSync = false, want true: it has spec.syncPolicy.automated")
 	}
@@ -109,7 +109,7 @@ func TestAppsAggregatesAndTagsInstance(t *testing.T) {
 		t.Error("api.AutoSync = true, want false: it has no syncPolicy at all")
 	}
 	if nores.AutoSync {
-		t.Error("nores.AutoSync = true, want false: it has no syncPolicy at all")
+		t.Error("nores.AutoSync = true, want false: automated.enabled is false")
 	}
 
 	// web: degraded app, three resources, two of which report a non-Healthy

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Check, CornerDownRight, History, RefreshCw, ServerOff, X } from 'lucide-react'
+import { appHref } from '../api/client'
 import { useApps } from '../api/queries'
 import { ScreenHeader } from '../components/ScreenHeader'
 import { SheetListSkeleton } from '../components/Skeleton'
@@ -93,7 +94,7 @@ export function Activity() {
             </h2>
             <div className="card mx-3.5 overflow-hidden">
               {d.entries.map((e) => (
-                <EntryRow key={`${e.app.instance}/${e.app.name}`} e={e} />
+                <EntryRow key={`${e.app.instance}/${e.app.namespace}/${e.app.name}`} e={e} />
               ))}
             </div>
           </section>
@@ -121,7 +122,7 @@ function EntryRow({ e }: { e: Entry }) {
   const rev = shortRev(app.operationRevision || app.revision)
   return (
     <Link
-      to={`/apps/${encodeURIComponent(app.instance)}/${encodeURIComponent(app.name)}`}
+      to={appHref(app)}
       className="flex gap-2.5 px-3 py-2.5 active:brightness-[var(--press)] [&+&]:border-t [&+&]:border-rule"
       style={{
         background: e.failed

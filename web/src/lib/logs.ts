@@ -1,4 +1,4 @@
-import { argoPath } from '../api/client'
+import { appPath, type AppRef } from '../api/client'
 import { readLines } from './stream'
 import type { ResourceNode } from '../api/types'
 
@@ -8,8 +8,7 @@ import type { ResourceNode } from '../api/types'
  * than awaited as a whole.
  */
 export async function streamLogs(args: {
-  instance: string
-  app: string
+  app: AppRef
   node: ResourceNode
   container?: string
   tailLines?: number
@@ -24,7 +23,7 @@ export async function streamLogs(args: {
   })
   if (args.container) params.set('container', args.container)
 
-  const res = await fetch(argoPath(args.instance, `applications/${args.app}/logs?${params}`), {
+  const res = await fetch(appPath(args.app, '/logs', params), {
     credentials: 'same-origin',
     signal: args.signal,
   })

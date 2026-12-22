@@ -38,8 +38,7 @@ export type App = {
    * Resources that report no health at all are not counted — see the Go
    * field. Absent or 0 both mean "nothing to look at here". */
   unhealthyResources?: number
-  /** Whether `spec.syncPolicy.automated` is present: ArgoCD will reconcile
-   * this application itself rather than leaving it drifted until someone
+  /** Whether `spec.syncPolicy.automated` is on: ArgoCD will reconcile this application itself rather than leaving it drifted until someone
    * triggers a sync. Unlike `totalResources` there is no third state — an
    * absent policy is a real "manual", not an unknown — so the rail's texture
    * never has to draw an indeterminate case. */
@@ -84,9 +83,9 @@ export type AppDetail = {
     project: string
     source?: { repoURL?: string; path?: string; targetRevision?: string }
     destination: { server?: string; namespace?: string }
-    /** Only its presence is read; the prune/selfHeal sub-flags are not asked
-     * about anywhere. Mirrors `internal/argocd/apps.go`. */
-    syncPolicy?: { automated?: Record<string, unknown> }
+    /** Read through `autoSyncOn` in `lib/fleet.ts`; the prune/selfHeal
+     * sub-flags are not asked about anywhere. */
+    syncPolicy?: { automated?: { enabled?: boolean; [flag: string]: unknown } }
   }
   status: {
     health?: { status: Health; message?: string }

@@ -1,10 +1,10 @@
-import { api, argoPath } from './client'
+import { api, appPath, type AppRef } from './client'
 
 /** refresh=normal re-reads git; refresh=hard also discards cached manifests.
  * A write in HTTP terms only: ArgoCD counts it as a read, and it is the safe
  * half of the pair of actions the detail screen offers. */
-export const refreshApp = (instance: string, name: string, hard: boolean) =>
-  api.get(argoPath(instance, `applications/${name}?refresh=${hard ? 'hard' : 'normal'}`))
+export const refreshApp = (app: AppRef, hard: boolean) =>
+  api.get(appPath(app, '', { refresh: hard ? 'hard' : 'normal' }))
 
 /**
  * ArgoCD's ApplicationSyncRequest, as much of it as MazeCD sends. The shapes
@@ -41,16 +41,15 @@ export type SyncRequest = {
  * for a dry run's verdict. Hence no response type: there is nothing in it to
  * read.
  */
-export const syncApp = (instance: string, name: string, body: SyncRequest) =>
-  api.post(argoPath(instance, `applications/${name}/sync`), { name, ...body })
+export const syncApp = (app: AppRef, body: SyncRequest) =>
+  api.post(appPath(app, '/sync'), { name: app.name, appNamespace: app.namespace, ...body })
 
 /**
  * ArgoCD's TerminateOperation: stop the sync that is running right now. The
  * controller marks it Failed with "Operation terminated"; whatever it had
  * already applied stays applied. A 400 when nothing is running.
  */
-export const terminateSync = (instance: string, name: string) =>
-  api.del(argoPath(instance, `applications/${name}/operation`))
+export const terminateSync = (app: AppRef) => api.del(appPath(app, '/operation'))
 
 /** One entry of `applications/{name}/resource/actions`. `disabled` is a third
  * state, not a second: ArgoCD offers the action for this kind but says it
@@ -75,10 +74,8 @@ export const resourceParams = (r: {
     group: r.group ?? '',
   })
 
-export const listResourceActions = (instance: string, app: string, params: URLSearchParams) =>
-  api.get<{ actions?: ResourceAction[] }>(
-    argoPath(instance, `applications/${app}/resource/actions?${params}`),
-  )
+export const listResourceActions = (app: AppRef, params: URLSearchParams) =>
+  api.get<{ actions?: ResourceAction[] }>(appPath(app, '/resource/actions', params))
 
 /**
  * Run one action. Two endpoints do this and MazeCD uses the older of them:
@@ -94,9 +91,5 @@ export const listResourceActions = (instance: string, app: string, params: URLSe
  * `api.post` JSON-encodes whatever it is given, so a string argument is
  * already the `"restart"` the endpoint expects.
  */
-export const runResourceAction = (
-  instance: string,
-  app: string,
-  params: URLSearchParams,
-  action: string,
-) => api.post(argoPath(instance, `applications/${app}/resource/actions?${params}`), action)
+export const runResourceAction = (app: AppRef, params: URLSearchParams, action: string) =>
+  api.post(appPath(app, '/resource/actions', params), action)

@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { Check, CornerDownRight, GitCompareArrows } from 'lucide-react'
+import { appHref } from '../api/client'
 import type { App } from '../api/types'
 import { Badge, Rail, tint } from './ui'
 import { bucketOf, healthLoud, verdictOf } from '../lib/fleet'
@@ -40,7 +41,7 @@ export function AppRow({ app }: { app: App }) {
 
   return (
     <Link
-      to={`/apps/${encodeURIComponent(app.instance)}/${encodeURIComponent(app.name)}`}
+      to={appHref(app)}
       className="relative block py-2 pr-3 pl-3.5 active:brightness-[var(--press)] [&+&]:border-t [&+&]:border-rule"
       style={degraded ? { background: `linear-gradient(${tint(s.color, 'var(--tint-row)')}, ${tint(s.color, 'var(--tint-row)')}), var(--color-panel)` } : { background: 'var(--color-panel)' }}
     >

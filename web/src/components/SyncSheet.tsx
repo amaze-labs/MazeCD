@@ -8,9 +8,11 @@ import { refKey } from './Tree'
 // one: its unknown-state handling is the part that matters, and there must be
 // exactly one place where "is this production?" is answered.
 import { confirmReason } from './ResourceSheet'
+import type { AppRef } from '../api/client'
 import { useInstances } from '../api/queries'
 import { syncApp, type SyncRequest } from '../api/actions'
 import { useOnline } from '../lib/online'
+import { isSelected, select, toggle, type Selection } from '../lib/selection'
 import { toast } from '../lib/toast'
 import type { AppDetail } from '../api/types'
 
@@ -207,16 +209,15 @@ function band(extra = '') {
 }
 
 export function SyncSheet({
-  instance,
-  name,
+  app,
   detail,
   onClose,
 }: {
-  instance: string
-  name: string
+  app: AppRef
   detail: AppDetail
   onClose: () => void
 }) {
+  const { instance, name } = app
   const online = useOnline()
   const qc = useQueryClient()
   const managed = detail.status?.resources ?? []
@@ -224,8 +225,9 @@ export function SyncSheet({
   const sorted = [...managed].sort((a, b) => refKey(a).localeCompare(refKey(b)))
 
   const [flags, setFlags] = useState<Flags>(NO_FLAGS)
+  const keys = sorted.map(refKey)
   const [revision, setRevision] = useState(detail.spec?.source?.targetRevision ?? '')
-  const [picked, setPicked] = useState<Set<string>>(() => new Set(managed.map(refKey)))
+  const [picked, setPicked] = useState<Selection>(null)
   const [busy, setBusy] = useState(false)
   /**
    * THE DRY RUN'S VERDICT, AND WHY IT IS NOT IN THE RESPONSE.
@@ -247,8 +249,22 @@ export function SyncSheet({
   const op = detail.status?.operationState
   const verdict = waiting && op?.finishedAt && op.finishedAt !== waiting.was ? op : null
 
-  const set = <K extends keyof Flags>(k: K, v: Flags[K]) => setFlags((f) => ({ ...f, [k]: v }))
-  const chosen = sorted.filter((r) => picked.has(refKey(r)))
+  // Every change to the form goes through one of these three, because each one
+  // retires the verdict on screen: it was about the form as it was sent, and
+  // the footer has to go back to saying what the button does now.
+  const set = <K extends keyof Flags>(k: K, v: Flags[K]) => {
+    setWaiting(null)
+    setFlags((f) => ({ ...f, [k]: v }))
+  }
+  const revise = (v: string) => {
+    setWaiting(null)
+    setRevision(v)
+  }
+  const choose = (next: (cur: Selection) => Selection) => {
+    setWaiting(null)
+    setPicked(next)
+  }
+  const chosen = sorted.filter((r) => isSelected(picked, refKey(r)))
   const summary = summarize({
     dryRun: flags.dryRun,
     prune: flags.prune,
@@ -290,7 +306,7 @@ export function SyncSheet({
     setWaiting(null)
     setConfirming(false)
     try {
-      await syncApp(instance, name, syncBody(flags, revision, chosen, total))
+      await syncApp(app, syncBody(flags, revision, chosen, total))
       if (flags.dryRun) {
         // A dry run changes nothing, so nothing is invalidated except the
         // application itself — whose operationState the request just cleared
@@ -347,7 +363,7 @@ export function SyncSheet({
       <input
         id="sync-revision"
         value={revision}
-        onChange={(e) => setRevision(e.target.value)}
+        onChange={(e) => revise(e.target.value)}
         placeholder="HEAD"
         autoCapitalize="off"
         autoCorrect="off"
@@ -462,7 +478,7 @@ export function SyncSheet({
                   {i > 0 && <i className="sep" aria-hidden="true" />}
                   <button
                     type="button"
-                    onClick={() => setPicked(new Set(pick().map(refKey)))}
+                    onClick={() => choose(() => select(pick().map(refKey), keys))}
                     className="t-mono px-0.5 py-2 text-[11.5px] text-muted"
                   >
                     {label}
@@ -473,7 +489,7 @@ export function SyncSheet({
           </div>
           {sorted.map((r) => {
             const key = refKey(r)
-            const on = picked.has(key)
+            const on = isSelected(picked, key)
 
             return (
               <button
@@ -481,13 +497,7 @@ export function SyncSheet({
                 type="button"
                 role="checkbox"
                 aria-checked={on}
-                onClick={() =>
-                  setPicked((cur) => {
-                    const next = new Set(cur)
-                    if (!next.delete(key)) next.add(key)
-                    return next
-                  })
-                }
+                onClick={() => choose((cur) => toggle(cur, key, keys))}
                 className="flex min-h-[54px] w-full items-center gap-3 border-b border-rule px-4 text-left"
               >
                 <Box on={on} />

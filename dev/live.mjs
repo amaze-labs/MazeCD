@@ -126,7 +126,7 @@ async function main() {
     ['the resource tree changes on its own', 'and the tree was never refetched in between'],
     async () => {
       await grafana.click()
-      await page.waitForURL(/\/apps\/home\/grafana/)
+      await page.waitForURL(/\/apps\/home\/argocd\/grafana/)
       // The Grouped/Tree tablist renders exactly one panel below it; see
       // AppDetailScreen, where `role="tabpanel"` was added because a tablist
       // pointing at nothing is a real accessibility gap, not a favour to this

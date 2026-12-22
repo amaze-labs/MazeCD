@@ -1,14 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
 import { CalendarOff, ServerOff } from 'lucide-react'
-import { api, argoPath } from '../../api/client'
+import { api, appPath, type AppRef } from '../../api/client'
 import { Button, Callout, EmptyState } from '../../components/ui'
+import { appKey } from '../../api/queries'
 import type { AppEvent } from '../../api/types'
 
-export function EventsTab({ instance, name }: { instance: string; name: string }) {
+export function EventsTab({ app }: { app: AppRef }) {
   const q = useQuery({
-    queryKey: ['events', instance, name],
+    queryKey: appKey('events', app),
     queryFn: () =>
-      api.get<{ items?: AppEvent[] }>(argoPath(instance, `applications/${name}/events`)),
+      api.get<{ items?: AppEvent[] }>(appPath(app, '/events')),
   })
 
   const items = [...(q.data?.items ?? [])].sort((a, b) =>

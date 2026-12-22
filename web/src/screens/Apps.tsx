@@ -100,7 +100,7 @@ export function Apps() {
   const refreshAll = async () => {
     setBusy(true)
     try {
-      const { ok, failed } = await runLimited(visible, 4, (a) => refreshApp(a.instance, a.name, false))
+      const { ok, failed } = await runLimited(visible, 4, (a) => refreshApp(a, false))
       await apps.refetch()
       toast(
         failed > 0 ? 'fail' : 'ok',
@@ -287,7 +287,7 @@ export function Apps() {
         visible.length > 0 && (
           <div className="card mx-3.5 mt-2 overflow-hidden">
             {visible.map((a) => (
-              <AppRow key={`${a.instance}/${a.name}`} app={a} />
+              <AppRow key={`${a.instance}/${a.namespace}/${a.name}`} app={a} />
             ))}
           </div>
         )

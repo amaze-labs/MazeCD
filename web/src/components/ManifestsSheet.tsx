@@ -2,6 +2,7 @@ import { ChevronRight, FileCode, ServerOff } from 'lucide-react'
 import { Sheet } from './Sheet'
 import { Button, Callout, EmptyState, Facts } from './ui'
 import { SheetListSkeleton } from './Skeleton'
+import type { AppRef } from '../api/client'
 import { useManifests } from '../api/queries'
 import { shortRev } from '../lib/rev'
 import { toYaml } from '../lib/manifest'
@@ -53,15 +54,14 @@ function describe(raw: string): { kind: string; name: string; body: string } {
 }
 
 export function ManifestsSheet({
-  instance,
-  name,
+  app,
   onClose,
 }: {
-  instance: string
-  name: string
+  app: AppRef
   onClose: () => void
 }) {
-  const q = useManifests(instance, name)
+  const { instance, name } = app
+  const q = useManifests(app)
   const manifests = q.data?.manifests ?? []
   const revision = q.data?.revision
   const shortRevision = shortRev(revision)

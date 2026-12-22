@@ -13,6 +13,7 @@ import {
   RefreshCw,
   ServerOff,
 } from 'lucide-react'
+import { appHref, type AppRef } from '../api/client'
 import { useAppDetail, useApps, useResourceTree } from '../api/queries'
 import { Groups, refKey, Tree } from '../components/Tree'
 import { AutoMark, Badge, Button, Callout, Chip, Facts, IconButton, Seg, SyncWord, tint } from '../components/ui'
@@ -25,7 +26,7 @@ import { ManifestsSheet } from '../components/ManifestsSheet'
 import { refreshApp, terminateSync } from '../api/actions'
 import { useOnline } from '../lib/online'
 import { useLiveTree } from '../lib/live'
-import { healthLoud, withFleetHealth } from '../lib/fleet'
+import { autoSyncOn, healthLoud, withFleetHealth } from '../lib/fleet'
 import { stateStyle } from '../lib/status'
 import { toast } from '../lib/toast'
 import { ago } from '../lib/ago'
@@ -36,14 +37,15 @@ import type { ResourceNode, SyncStatus } from '../api/types'
 type View = 'grouped' | 'tree'
 
 export function AppDetailScreen() {
-  const { instance = '', name = '' } = useParams()
-  const detail = useAppDetail(instance, name)
-  const tree = useResourceTree(instance, name)
+  const { instance = '', namespace, name = '' } = useParams()
+  const app: AppRef = { instance, namespace, name }
+  const detail = useAppDetail(app)
+  const tree = useResourceTree(app)
   const fleet = useApps()
   // The application's own state already streams, fleet-wide, from the Shell.
   // Its resources are the other half of "in real time", and ArgoCD watches
   // them on an endpoint of their own.
-  useLiveTree(instance, name)
+  useLiveTree(app)
   const online = useOnline()
   const [view, setView] = useState<View>('grouped')
   const [onlyLoud, setOnlyLoud] = useState(false)
@@ -63,7 +65,7 @@ export function AppDetailScreen() {
   const op = status?.operationState
   const health = status?.health?.status ?? ''
   const when = ago(op?.finishedAt)
-  const auto = spec?.syncPolicy?.automated != null
+  const auto = autoSyncOn(spec?.syncPolicy)
   const hs = stateStyle(health)
   const loudHealth = healthLoud(health)
 
@@ -76,7 +78,7 @@ export function AppDetailScreen() {
    */
   const pick = (n: ResourceNode) => {
     if (n.group === 'argoproj.io' && n.kind === 'Application') {
-      navigate(`/apps/${encodeURIComponent(instance)}/${encodeURIComponent(n.name)}`)
+      navigate(appHref({ instance, namespace: n.namespace, name: n.name }))
     } else {
       setSelected(n)
     }
@@ -92,7 +94,7 @@ export function AppDetailScreen() {
   async function stop() {
     setBusy(true)
     try {
-      await terminateSync(instance, name)
+      await terminateSync(app)
       await qc.invalidateQueries({ queryKey: ['app', instance, name] })
       toast('ok', 'Stop requested', `${instance} is terminating the running sync of ${name}.`)
     } catch (e) {
@@ -140,7 +142,7 @@ export function AppDetailScreen() {
   async function act(hard: boolean) {
     setBusy(true)
     try {
-      await refreshApp(instance, name, hard)
+      await refreshApp(app, hard)
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['app', instance, name] }),
         qc.invalidateQueries({ queryKey: ['tree', instance, name] }),
@@ -443,7 +445,7 @@ export function AppDetailScreen() {
 
       <Sheet open={events} onClose={() => setEvents(false)} title="Events">
         <div className="-mx-4">
-          <EventsTab instance={instance} name={name} />
+          <EventsTab app={app} />
         </div>
       </Sheet>
 
@@ -452,8 +454,7 @@ export function AppDetailScreen() {
           decision rather than a stale one. */}
       {sync && detail.data && (
         <SyncSheet
-          instance={instance}
-          name={name}
+          app={app}
           detail={detail.data}
           onClose={() => setSync(false)}
         />
@@ -464,22 +465,20 @@ export function AppDetailScreen() {
           rather than show what was true five minutes ago. */}
       {diff && (
         <DiffSheet
-          instance={instance}
-          name={name}
+          app={app}
           revision={status?.sync?.revision}
           onClose={() => setDiff(false)}
         />
       )}
 
       {manifests && (
-        <ManifestsSheet instance={instance} name={name} onClose={() => setManifests(false)} />
+        <ManifestsSheet app={app} onClose={() => setManifests(false)} />
       )}
 
       {selected && (
         <ResourceSheet
           node={selected}
-          instance={instance}
-          app={name}
+          app={app}
           onClose={() => setSelected(null)}
         />
       )}

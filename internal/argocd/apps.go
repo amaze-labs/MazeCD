@@ -69,8 +69,9 @@ type App struct {
 	UnhealthyResources int `json:"unhealthyResources,omitempty"`
 
 	// AutoSync is whether spec.syncPolicy.automated is present on the
-	// Application -- ArgoCD will reconcile it by itself rather than leaving
-	// it drifted until someone triggers a sync. A plain bool, not the
+	// Application and not switched off by its own `enabled: false` -- ArgoCD
+	// will reconcile it by itself rather than leaving it drifted until
+	// someone triggers a sync. A plain bool, not the
 	// prune/selfHeal sub-flags: nothing has asked how automatic it is, only
 	// whether it is. Unlike TotalResources there is no third state to
 	// preserve here -- the policy is either in the spec or it isn't, so a
@@ -105,10 +106,13 @@ type applicationList struct {
 				Server    string `json:"server"`
 				Namespace string `json:"namespace"`
 			} `json:"destination"`
-			// SyncPolicy is only read for the presence of Automated: absent
-			// means manual, present means ArgoCD syncs the app itself.
+			// Automated absent means manual, present means ArgoCD syncs the
+			// app itself -- unless enabled is explicitly false. A missing
+			// enabled counts as true, which is how ArgoCD reads it.
 			SyncPolicy *struct {
-				Automated *struct{} `json:"automated"`
+				Automated *struct {
+					Enabled *bool `json:"enabled"`
+				} `json:"automated"`
 			} `json:"syncPolicy"`
 		} `json:"spec"`
 		Status struct {
@@ -185,7 +189,9 @@ func (r *Registry) Apps(ctx context.Context) AppsResponse {
 					HealthMessage: it.Status.Health.Message,
 					Sync:          it.Status.Sync.Status,
 					Revision:      it.Status.Sync.Revision,
-					AutoSync:      it.Spec.SyncPolicy != nil && it.Spec.SyncPolicy.Automated != nil,
+				}
+				if p := it.Spec.SyncPolicy; p != nil && p.Automated != nil {
+					app.AutoSync = p.Automated.Enabled == nil || *p.Automated.Enabled
 				}
 				if op := it.Status.OperationState; op != nil {
 					app.OperationPhase = op.Phase
@@ -224,7 +230,10 @@ func (r *Registry) Apps(ctx context.Context) AppsResponse {
 		if res.Apps[i].Instance != res.Apps[j].Instance {
 			return res.Apps[i].Instance < res.Apps[j].Instance
 		}
-		return res.Apps[i].Name < res.Apps[j].Name
+		if res.Apps[i].Name != res.Apps[j].Name {
+			return res.Apps[i].Name < res.Apps[j].Name
+		}
+		return res.Apps[i].Namespace < res.Apps[j].Namespace
 	})
 	sort.Slice(res.Errors, func(i, j int) bool { return res.Errors[i].Instance < res.Errors[j].Instance })
 	return res

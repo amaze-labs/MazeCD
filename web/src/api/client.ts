@@ -28,6 +28,32 @@ export function argoPath(instance: string, path: string): string {
   return `/api/i/${encodeURIComponent(instance)}/${path}`
 }
 
+/**
+ * One application. A name alone does not identify it: ArgoCD can manage
+ * Applications outside its own namespace, where two may share a name.
+ * `namespace` is the Application's own, and is missing only on a link from
+ * before it was part of the address; ArgoCD then assumes its own namespace.
+ */
+export type AppRef = { instance: string; name: string; namespace?: string }
+
+/** Path of a call about one application, under `applications/{name}`. */
+export function appPath(
+  app: AppRef,
+  suffix = '',
+  params: Record<string, string> | URLSearchParams = {},
+  root = 'applications',
+): string {
+  const q = new URLSearchParams(params)
+  if (app.namespace) q.set('appNamespace', app.namespace)
+  const query = q.toString()
+  return argoPath(app.instance, `${root}/${app.name}${suffix}${query && `?${query}`}`)
+}
+
+/** Where the application's own screen lives. */
+export const appHref = (app: AppRef): string =>
+  '/apps/' +
+  [app.instance, ...(app.namespace ? [app.namespace] : []), app.name].map(encodeURIComponent).join('/')
+
 async function extractError(res: Response): Promise<string> {
   const text = await res.text()
   try {

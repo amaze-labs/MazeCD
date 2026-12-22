@@ -110,7 +110,7 @@ export function Attention() {
               </h2>
               <div className="card mx-3.5 overflow-hidden">
                 {members.map((a) => (
-                  <AppRow key={`${a.instance}/${a.name}`} app={a} />
+                  <AppRow key={`${a.instance}/${a.namespace}/${a.name}`} app={a} />
                 ))}
               </div>
             </section>

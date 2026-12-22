@@ -1,5 +1,5 @@
 import { QueryClient, useQuery } from '@tanstack/react-query'
-import { api, argoPath } from './client'
+import { api, appPath, type AppRef } from './client'
 import type {
   AppDetail,
   AppsResponse,
@@ -42,16 +42,20 @@ export const useInstances = () =>
     refetchInterval: 60_000,
   })
 
-export const useAppDetail = (instance: string, name: string) =>
+/** The namespace comes last, so `[kind, instance, name]` still matches as a
+ * prefix whatever namespace the screen was opened with. */
+export const appKey = (kind: string, app: AppRef) => [kind, app.instance, app.name, app.namespace ?? '']
+
+export const useAppDetail = (app: AppRef) =>
   useQuery({
-    queryKey: ['app', instance, name],
-    queryFn: () => api.get<AppDetail>(argoPath(instance, `applications/${name}`)),
+    queryKey: appKey('app', app),
+    queryFn: () => api.get<AppDetail>(appPath(app)),
   })
 
-export const useResourceTree = (instance: string, name: string) =>
+export const useResourceTree = (app: AppRef) =>
   useQuery({
-    queryKey: ['tree', instance, name],
-    queryFn: () => api.get<ResourceTree>(argoPath(instance, `applications/${name}/resource-tree`)),
+    queryKey: appKey('tree', app),
+    queryFn: () => api.get<ResourceTree>(appPath(app, '/resource-tree')),
   })
 
 /** The diff, and the desired manifests. Both are mounted only while their
@@ -59,17 +63,17 @@ export const useResourceTree = (instance: string, name: string) =>
  * instance render the application and compare every resource — so neither
  * joins the 30s poll. What the operator opened is a reading of the moment
  * they opened it; the Refresh button behind the sheet is how it is retaken. */
-export const useManagedResources = (instance: string, name: string) =>
+export const useManagedResources = (app: AppRef) =>
   useQuery({
-    queryKey: ['diff', instance, name],
+    queryKey: appKey('diff', app),
     queryFn: () =>
-      api.get<ManagedResources>(argoPath(instance, `applications/${name}/managed-resources`)),
+      api.get<ManagedResources>(appPath(app, '/managed-resources')),
     refetchInterval: false,
   })
 
-export const useManifests = (instance: string, name: string) =>
+export const useManifests = (app: AppRef) =>
   useQuery({
-    queryKey: ['manifests', instance, name],
-    queryFn: () => api.get<ManifestsResponse>(argoPath(instance, `applications/${name}/manifests`)),
+    queryKey: appKey('manifests', app),
+    queryFn: () => api.get<ManifestsResponse>(appPath(app, '/manifests')),
     refetchInterval: false,
   })

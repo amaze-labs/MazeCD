@@ -69,21 +69,21 @@ describe('streamLogs', () => {
   test('a JSON object split across two chunks is parsed once reassembled', async () => {
     stubFetch(streamOf(['{"result":{"content":"hello ', 'world"}}\n']))
     const lines: string[] = []
-    await streamLogs({ instance: 'a', app: 'b', node, onLine: (l) => lines.push(l), signal: new AbortController().signal })
+    await streamLogs({ app: { instance: 'a', name: 'b' }, node, onLine: (l) => lines.push(l), signal: new AbortController().signal })
     expect(lines).toEqual(['hello world'])
   })
 
   test('blank lines are ignored', async () => {
     stubFetch(streamOf(['{"result":{"content":"one"}}\n\n\n{"result":{"content":"two"}}\n']))
     const lines: string[] = []
-    await streamLogs({ instance: 'a', app: 'b', node, onLine: (l) => lines.push(l), signal: new AbortController().signal })
+    await streamLogs({ app: { instance: 'a', name: 'b' }, node, onLine: (l) => lines.push(l), signal: new AbortController().signal })
     expect(lines).toEqual(['one', 'two'])
   })
 
   test('a non-JSON line falls back to the raw line', async () => {
     stubFetch(streamOf(['not json at all\n', '{"result":{"content":"ok"}}\n']))
     const lines: string[] = []
-    await streamLogs({ instance: 'a', app: 'b', node, onLine: (l) => lines.push(l), signal: new AbortController().signal })
+    await streamLogs({ app: { instance: 'a', name: 'b' }, node, onLine: (l) => lines.push(l), signal: new AbortController().signal })
     expect(lines).toEqual(['not json at all', 'ok'])
   })
 
@@ -92,7 +92,7 @@ describe('streamLogs', () => {
     // no trailing "\n", so it never goes through the split('\n') path.
     stubFetch(streamOf(['{"result":{"content":"one"}}\n', '{"result":{"content":"two"}}']))
     const lines: string[] = []
-    await streamLogs({ instance: 'a', app: 'b', node, onLine: (l) => lines.push(l), signal: new AbortController().signal })
+    await streamLogs({ app: { instance: 'a', name: 'b' }, node, onLine: (l) => lines.push(l), signal: new AbortController().signal })
     expect(lines).toEqual(['one', 'two'])
   })
 
@@ -113,7 +113,7 @@ describe('streamLogs', () => {
     stubFetch(body)
     const lines: string[] = []
     await expect(
-      streamLogs({ instance: 'a', app: 'b', node, onLine: (l) => lines.push(l), signal: ctrl.signal }),
+      streamLogs({ app: { instance: 'a', name: 'b' }, node, onLine: (l) => lines.push(l), signal: ctrl.signal }),
     ).rejects.toThrow()
     expect(lines).toEqual(['first'])
   })
@@ -128,8 +128,7 @@ describe('streamLogs', () => {
     const lines: string[] = []
     await expect(
       streamLogs({
-        instance: 'a',
-        app: 'b',
+        app: { instance: 'a', name: 'b' },
         node,
         onLine: (l) => {
           lines.push(l)

@@ -1,4 +1,4 @@
-import type { App, Health, ResourceNode, SyncStatus } from '../api/types'
+import type { App, AppDetail, Health, ResourceNode, SyncStatus } from '../api/types'
 
 /**
  * The six states the fleet is read in. Every application lands in exactly
@@ -62,6 +62,11 @@ export function surfaceOf(bucket: Bucket): string {
   if (bucket === 'OutOfSync') return 'bg-surface-outofsync active:brightness-[var(--press)]'
   return 'bg-panel active:bg-raised'
 }
+
+/** Whether ArgoCD syncs the application by itself: the policy is there and its
+ * own `enabled` does not say false. Mirrors `internal/argocd/apps.go`. */
+export const autoSyncOn = (policy: AppDetail['spec']['syncPolicy']): boolean =>
+  policy?.automated != null && policy.automated.enabled !== false
 
 export function countBy(apps: App[]): Record<Bucket, number> {
   const out: Record<Bucket, number> = {

@@ -3,6 +3,7 @@ import { ChevronRight, CircleCheck, GitCompareArrows, RefreshCw, ServerOff } fro
 import { Sheet } from './Sheet'
 import { Button, Callout, EmptyState } from './ui'
 import { SheetListSkeleton } from './Skeleton'
+import type { AppRef } from '../api/client'
 import { useManagedResources } from '../api/queries'
 import { differs, entryOf, headline, splitPath, type Change, type Entry } from '../lib/diff'
 import { ago } from '../lib/ago'
@@ -236,17 +237,15 @@ function Resource({ entry }: { entry: Entry }) {
 }
 
 export function DiffSheet({
-  instance,
-  name,
+  app,
   revision,
   onClose,
 }: {
-  instance: string
-  name: string
+  app: AppRef
   revision?: string
   onClose: () => void
 }) {
-  const q = useManagedResources(instance, name)
+  const q = useManagedResources(app)
   const online = useOnline()
   const now = useNow()
   const items = q.data?.items

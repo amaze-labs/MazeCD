@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play } from 'lucide-react'
 import { Sheet } from './Sheet'
-import { api, argoPath } from '../api/client'
-import { useInstances } from '../api/queries'
+import { api, appPath, type AppRef } from '../api/client'
+import { appKey, useInstances } from '../api/queries'
 import { listResourceActions, resourceParams, runResourceAction } from '../api/actions'
 import { streamLogs } from '../lib/logs'
 import { useOnline } from '../lib/online'
@@ -20,13 +20,11 @@ const TABS = ['Logs', 'Live manifest'] as const
 
 export function ResourceSheet({
   node,
-  instance,
   app,
   onClose,
 }: {
   node: ResourceNode
-  instance: string
-  app: string
+  app: AppRef
   onClose: () => void
 }) {
   const isPod = node.kind === 'Pod'
@@ -40,7 +38,7 @@ export function ResourceSheet({
       <div className="flex flex-wrap items-center gap-2">
         {node.health?.status && <StatusBadge state={node.health.status} />}
         <span className="t-mono min-w-0 truncate text-[11.5px] text-muted">
-          {instance}
+          {app.instance}
           <i className="sep" aria-hidden="true" />
           {node.kind} in {node.namespace || 'cluster-scope'}
         </span>
@@ -56,7 +54,7 @@ export function ResourceSheet({
           facts, the buttons, then the list you scroll. Below the tabs it
           would sit under a log pane half the height of the phone, which is a
           hiding place. */}
-      <Actions instance={instance} app={app} node={node} />
+      <Actions app={app} node={node} />
 
       <div className="mt-3 flex gap-2">
         {TABS.filter((t) => t !== 'Logs' || isPod).map((t) => (
@@ -74,8 +72,8 @@ export function ResourceSheet({
       </div>
 
       <div className="mt-3">
-        {tab === 'Logs' && isPod && <Logs instance={instance} app={app} node={node} />}
-        {tab === 'Live manifest' && <Manifest instance={instance} app={app} node={node} />}
+        {tab === 'Logs' && isPod && <Logs app={app} node={node} />}
+        {tab === 'Live manifest' && <Manifest app={app} node={node} />}
       </div>
 
     </Sheet>
@@ -145,7 +143,8 @@ export function confirmReason(
  * Nothing here is coloured. Colour in this app means an ArgoCD state, and a
  * destructive button is not a state.
  */
-function Actions({ instance, app, node }: { instance: string; app: string; node: ResourceNode }) {
+function Actions({ app, node }: { app: AppRef; node: ResourceNode }) {
+  const { instance, name: appName } = app
   const online = useOnline()
   const qc = useQueryClient()
   const instances = useInstances()
@@ -154,8 +153,8 @@ function Actions({ instance, app, node }: { instance: string; app: string; node:
 
   const params = resourceParams(node)
   const q = useQuery({
-    queryKey: ['actions', instance, app, node.kind, node.namespace, node.name],
-    queryFn: () => listResourceActions(instance, app, params),
+    queryKey: [...appKey('actions', app), node.kind, node.namespace, node.name],
+    queryFn: () => listResourceActions(app, params),
     // The set is a property of the kind, not of the moment; it does not join
     // the 30s poll any more than the manifest beside it does.
     refetchInterval: false,
@@ -167,14 +166,14 @@ function Actions({ instance, app, node }: { instance: string; app: string; node:
     setPending('')
     setBusy(name)
     try {
-      await runResourceAction(instance, app, params, name)
+      await runResourceAction(app, params, name)
       await Promise.all([
         // The action set itself, because `disabled` is a statement about now:
         // a Rollout that has just been paused is one whose `resume` has
         // stopped being greyed out.
-        qc.invalidateQueries({ queryKey: ['actions', instance, app] }),
-        qc.invalidateQueries({ queryKey: ['tree', instance, app] }),
-        qc.invalidateQueries({ queryKey: ['app', instance, app] }),
+        qc.invalidateQueries({ queryKey: ['actions', instance, appName] }),
+        qc.invalidateQueries({ queryKey: ['tree', instance, appName] }),
+        qc.invalidateQueries({ queryKey: ['app', instance, appName] }),
         qc.invalidateQueries({ queryKey: ['apps'] }),
       ])
       // The receipt names all four things a later "did I do that?" needs: the
@@ -262,10 +261,19 @@ function Actions({ instance, app, node }: { instance: string; app: string; node:
   )
 }
 
-function Logs({ instance, app, node }: { instance: string; app: string; node: ResourceNode }) {
+function Logs({ app, node }: { app: AppRef; node: ResourceNode }) {
   const [lines, setLines] = useState<string[]>([])
   const [error, setError] = useState('')
   const [container, setContainer] = useState('')
+  // What is in the field, and what the stream is opened with once the typing
+  // stops: every value in between is a container that does not exist, and
+  // each would close the stream to ask for it.
+  const [typed, setTyped] = useState('')
+  useEffect(() => {
+    const t = setTimeout(() => setContainer(typed.trim()), 600)
+    return () => clearTimeout(t)
+  }, [typed])
+  const { instance, name, namespace } = app
   const [filter, setFilter] = useState('')
   const bottom = useRef<HTMLDivElement>(null)
 
@@ -274,8 +282,7 @@ function Logs({ instance, app, node }: { instance: string; app: string; node: Re
     setLines([])
     setError('')
     streamLogs({
-      instance,
-      app,
+      app: { instance, name, namespace },
       node,
       container: container || undefined,
       // Keep memory bounded: a chatty pod can emit thousands of lines a minute.
@@ -285,7 +292,7 @@ function Logs({ instance, app, node }: { instance: string; app: string; node: Re
       if (!ctrl.signal.aborted) setError(e instanceof Error ? e.message : String(e))
     })
     return () => ctrl.abort()
-  }, [instance, app, node, container])
+  }, [instance, name, namespace, node, container])
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: 'end' })
@@ -297,8 +304,8 @@ function Logs({ instance, app, node }: { instance: string; app: string; node: Re
     <div>
       <div className="flex gap-2">
         <input
-          value={container}
-          onChange={(e) => setContainer(e.target.value)}
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
           placeholder="Container"
           aria-label="Container"
           autoCapitalize="off"
@@ -325,13 +332,11 @@ function Logs({ instance, app, node }: { instance: string; app: string; node: Re
   )
 }
 
-function Manifest({ instance, app, node }: { instance: string; app: string; node: ResourceNode }) {
+function Manifest({ app, node }: { app: AppRef; node: ResourceNode }) {
   const q = useQuery({
-    queryKey: ['resource', instance, app, node.kind, node.namespace, node.name],
+    queryKey: [...appKey('resource', app), node.kind, node.namespace, node.name],
     queryFn: () =>
-      api.get<{ manifest?: string }>(
-        argoPath(instance, `applications/${app}/resource?${resourceParams(node)}`),
-      ),
+      api.get<{ manifest?: string }>(appPath(app, '/resource', resourceParams(node))),
     refetchInterval: false,
   })
   if (q.isLoading)

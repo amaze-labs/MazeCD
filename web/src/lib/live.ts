@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { argoPath } from '../api/client'
-import { useInstances } from '../api/queries'
+import { appPath, argoPath, type AppRef } from '../api/client'
+import { appKey, useInstances } from '../api/queries'
+import { autoSyncOn } from './fleet'
+import { sleep } from './sleep'
 import { streamJson } from './stream'
 import type { App, AppDetail, AppsResponse, ResourceTree } from '../api/types'
 
@@ -28,18 +30,14 @@ type WatchEvent = { result?: { type?: string; application?: AppDetail } }
  */
 const BACKOFF = [1_000, 2_000, 5_000, 15_000, 30_000]
 
-/** A timer that does not outlive the teardown that cancelled it. */
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const done = () => {
-      clearTimeout(timer)
-      signal.removeEventListener('abort', done)
-      resolve()
-    }
-    const timer = setTimeout(done, ms)
-    signal.addEventListener('abort', done)
-  })
-}
+/** How long a stream has to have lasted for its end to count as a fresh drop. */
+const SETTLED_MS = 30_000
+
+/** The failure count after a stream broke, having been up for `upMs`. One that
+ * held is not one more step of the outage before it: without this, a handful
+ * of drops spread over a day would leave every reconnect at the longest delay. */
+export const failuresAfter = (failures: number, upMs: number): number =>
+  upMs >= SETTLED_MS ? 1 : failures + 1
 
 /**
  * Holds one stream open until `signal` aborts, reconnecting with backoff
@@ -61,11 +59,13 @@ async function follow<T>(
 ): Promise<void> {
   let failures = 0
   while (!signal.aborted) {
+    let openedAt = Infinity
     try {
       await streamJson<T>(
         url,
         signal,
         () => {
+          openedAt = Date.now()
           if (!signal.aborted) onOpen()
         },
         (value) => {
@@ -74,7 +74,7 @@ async function follow<T>(
       )
       failures = 0
     } catch {
-      failures++
+      failures = failuresAfter(failures, Date.now() - openedAt)
     }
     if (signal.aborted) return
     await sleep(BACKOFF[Math.min(failures, BACKOFF.length - 1)], signal)
@@ -117,7 +117,7 @@ export function toApp(instance: string, a: AppDetail): App {
     unhealthyResources: a.status.resources?.filter(
       (r) => r.health && r.health.status !== 'Healthy',
     ).length,
-    autoSync: a.spec.syncPolicy?.automated != null,
+    autoSync: autoSyncOn(a.spec.syncPolicy),
   }
 }
 
@@ -135,7 +135,9 @@ export function applyEvent(
   app: App,
 ): AppsResponse | undefined {
   if (!prev) return undefined
-  const rest = prev.apps.filter((a) => !(a.instance === app.instance && a.name === app.name))
+  const rest = prev.apps.filter(
+    (a) => !(a.instance === app.instance && a.namespace === app.namespace && a.name === app.name),
+  )
   if (type === 'DELETED') {
     return rest.length === prev.apps.length ? prev : { ...prev, apps: rest }
   }
@@ -210,11 +212,13 @@ export function useLiveApps(): void {
             applyEvent(prev, type, toApp(instance, a)),
           )
           // Only where the detail screen already has this application open:
-          // an updater that returns undefined creates no cache entry, so a
-          // 99-application replay does not plant 99 of them.
+          // this touches existing entries alone, so a 99-application replay
+          // does not plant 99 of them. The key is a prefix, and the namespace
+          // is checked on the record itself, so a screen opened by a link
+          // without one is fed too.
           if (type !== 'DELETED') {
-            qc.setQueryData<AppDetail>(['app', instance, a.metadata.name], (prev) =>
-              prev ? a : undefined,
+            qc.setQueriesData<AppDetail>({ queryKey: ['app', instance, a.metadata.name] }, (prev) =>
+              prev?.metadata.namespace === a.metadata.namespace ? a : undefined,
             )
           }
         },
@@ -229,21 +233,22 @@ export function useLiveApps(): void {
  * tree on every change rather than a delta, so each event simply replaces the
  * cached tree.
  */
-export function useLiveTree(instance: string, name: string): void {
+export function useLiveTree({ instance, name, namespace }: AppRef): void {
   const qc = useQueryClient()
   const wanted = useStreamsWanted()
 
   useEffect(() => {
     if (!wanted || !instance || !name) return
     const ctrl = new AbortController()
+    const app = { instance, name, namespace }
     void follow<{ result?: ResourceTree }>(
-      argoPath(instance, `stream/applications/${name}/resource-tree`),
+      appPath(app, '/resource-tree', {}, 'stream/applications'),
       ctrl.signal,
-      resync(qc, ['tree', instance, name]),
+      resync(qc, appKey('tree', app)),
       (ev) => {
-        if (ev.result) qc.setQueryData<ResourceTree>(['tree', instance, name], ev.result)
+        if (ev.result) qc.setQueryData<ResourceTree>(appKey('tree', app), ev.result)
       },
     )
     return () => ctrl.abort()
-  }, [wanted, instance, name, qc])
+  }, [wanted, instance, name, namespace, qc])
 }

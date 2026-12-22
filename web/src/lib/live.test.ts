@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest'
-import { applyEvent, toApp } from './live'
+import { applyEvent, failuresAfter, toApp } from './live'
 import { readLines, streamJson } from './stream'
 import type { AppDetail, AppsResponse, Health } from '../api/types'
 
@@ -41,6 +41,10 @@ describe('toApp', () => {
     // A syncPolicy with no `automated` block is still manual: ArgoCD will not
     // reconcile it by itself, which is the only thing this flag answers.
     expect(toApp('home', { ...a, spec: { ...a.spec, syncPolicy: {} } }).autoSync).toBe(false)
+    // Present, and switched off by its own flag.
+    expect(
+      toApp('home', { ...a, spec: { ...a.spec, syncPolicy: { automated: { enabled: false } } } }).autoSync,
+    ).toBe(false)
   })
 
   test('the last operation is read the way the Go mapping reads it', () => {
@@ -101,6 +105,13 @@ describe('applyEvent', () => {
     expect(next.apps.find((a) => a.instance === 'orders' && a.name === 'grafana')!.health).toBe('Healthy')
   })
 
+  test('the same name in another namespace is a different application', () => {
+    const other = { ...toApp('home', argoApp('grafana', 'Degraded')), namespace: 'team-a' }
+    const next = applyEvent(fleet(), 'ADDED', other)!
+    expect(next.apps).toHaveLength(4)
+    expect(applyEvent(next, 'DELETED', other)!.apps).toEqual(fleet().apps)
+  })
+
   test('ADDED inserts an application the fleet had never seen', () => {
     const next = applyEvent(fleet(), 'ADDED', toApp('home', argoApp('push-relay', 'Healthy')))!
     expect(next.apps.map((a) => `${a.instance}/${a.name}`)).toContain('home/push-relay')
@@ -124,6 +135,12 @@ describe('applyEvent', () => {
   test('an empty cache stays empty: one instance replaying is not the fleet', () => {
     expect(applyEvent(undefined, 'ADDED', toApp('home', argoApp('grafana', 'Healthy')))).toBeUndefined()
   })
+})
+
+test('a stream that held before it broke starts the backoff over', () => {
+  expect(failuresAfter(4, 60_000)).toBe(1)
+  expect(failuresAfter(1, 200)).toBe(2)
+  expect(failuresAfter(1, -Infinity)).toBe(2) // never opened at all
 })
 
 describe('readLines', () => {
